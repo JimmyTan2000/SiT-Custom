@@ -220,8 +220,10 @@ def main(args):
     running_loss = 0
     start_time = time()
 
+    local_sample_size = max(1, args.num_samples // dist.get_world_size())
+    args.num_samples = local_sample_size * dist.get_world_size()
     # Labels to condition the model with (feel free to change):
-    ys = torch.randint(1000, size=(local_batch_size,), device=device)
+    ys = torch.randint(1000, size=(local_sample_size,), device=device)
     use_cfg = args.cfg_scale > 1.0
     # Create sampling noise:
     n = ys.size(0)
@@ -301,7 +303,7 @@ def main(args):
                     if use_cfg: #remove null samples
                         samples, _ = samples.chunk(2, dim=0)
                     samples = vae.decode(samples).sample
-                    out_samples = torch.zeros((args.global_batch_size, 3, args.image_size, args.image_size), device=device)
+                    out_samples = torch.zeros((args.num_samples, 3, args.image_size, args.image_size), device=device)
                     dist.all_gather_into_tensor(out_samples, samples)
 
                 if args.wandb:
@@ -326,6 +328,7 @@ if __name__ == "__main__":
     parser.add_argument("--epochs", type=int, default=1400)
     parser.add_argument("--global-batch-size", type=int, default=256)
     parser.add_argument("--global-seed", type=int, default=0)
+    parser.add_argument("--num-samples", type=int, default=16, help="Number of EMA samples to generate per eval step")
     parser.add_argument("--vae", type=str, choices=["ema", "mse"], default="ema")  # Choice doesn't affect training
     parser.add_argument("--num-workers", type=int, default=4)
     parser.add_argument("--log-every", type=int, default=100)

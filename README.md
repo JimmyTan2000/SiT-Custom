@@ -224,3 +224,14 @@ The original SiT implementation used the SD 1.5 VAE, scaled by `0.18215`. Howeve
 
 **How it works now**:
 The evaluation script now correctly uses the SDXL mappings to reconstruct the images. Additionally, because my custom `.int8` decoding formula manages proper scaling automatically, I deleted the `/ 0.18215` divisor during the generation step so it operates cleanly using standard Diffusers evaluation methods without exponentially shrinking the output.
+
+### 6. Detaching EMA Preview Samples from Global Batch Size
+
+**What I changed**:
+I introduced a custom `--num-samples` parameterized argument to the training script and decoupled the EMA preview output logic from `local_batch_size`.
+
+**Why**:
+Previously, the code generated preview images locked strictly to the `local_batch_size`. This meant if I pushed the real training capacity to maximum size (like computing `512` entries on a single 16GB GPU), the script would suddenly try to decode `512` simultaneous latents simultaneously through the VAE and instantly crash with an `OutOfMemoryError`. 
+
+**How it works now**:
+It allocates an entirely independent sampling buffer equal to `args.num_samples` (defaulting safely to 16) divided evenly over however many GPUs I'm utilizing. I can push batch sizes to the absolute limit for processing speed, while the W&B evaluation step only decodes a tiny memory-safe 4x4 grid.

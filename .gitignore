@@ -6,3 +6,5 @@ samples
 results
 pretrained_models
 data/
+key.txt
+commands.md
