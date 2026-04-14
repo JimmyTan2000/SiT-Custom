@@ -166,4 +166,61 @@ versus 2.06 in the paper).
 ## License
 This project is under the MIT license. See [LICENSE](LICENSE.txt) for details.
 
+## Changelog: StreamingDataset Integration & Optimizations
 
+This breakdown details all the modifications I had to make to `train.py` to get the highly optimized `imagenet.int8` dataset working for my master thesis experiments. Here's what I changed, why I did it, and how the new architecture functions.
+
+### 1. WandB Environment Variable Fix
+
+**What I changed**: 
+I moved the `ENTITY` and `PROJECT` environment variable reads.
+
+**Why**:
+Originally, `train.py` unconditionally attempted to read `os.environ["ENTITY"]` and `os.environ["PROJECT"]`. I noticed that if I ran `torchrun` without setting these variables (which happens when I run local tests without W&B), Python would throw a `KeyError` and instantly crash the script.
+
+**How it works now**:
+I pushed the lookups inside the `if args.wandb:` guard clause. I also swapped out standard dictionary indexing for `os.environ.get(..., "default")`. This gives it a secure fallback, so if I forget to export those variables, it just defaults gracefully and doesn't crash my local runs.
+
+### 2. Replacing PyTorch ImageFolder with MosaicML StreamingDataset
+
+**What I changed**:
+I completely gutted `torchvision.datasets.ImageFolder` and `DistributedSampler` and replaced them with MosaicML's `StreamingDataset`. 
+
+**Why**:
+The original code was built for the standard ImageNet distribution (1.2 million raw `.jpg` files hanging out in class folders). However, I'm using the `imagenet.int8` variant to save time and space, which uses pre-sharded `.mds` binary files. `ImageFolder` was completely confused by the `.cache` directory inside it and treated it as a corrupted class folder.
+
+**How it works now**:
+`StreamingDataset` sequentially rips through the `.mds` files to maximize disk read speeds. It uses an adaptive `shuffle_block_size` buffer in RAM to mathematically emulate true randomness. Since `StreamingDataset` is inherently built for DDP, it natively calculates PyTorch's `dist.get_rank()` for me under the hood, meaning I didn't even need to manually attach a `DistributedSampler` anymore to partition the batches across my dual-GPU setup.
+
+### 3. Creating the uint8 Hardware Decoder
+
+**What I changed**:
+I defined a custom `uint8(Encoding)` subclass right below my imports.
+
+**Why**:
+The `imagenet.int8` dataset uses extreme quantization: floating-point SDXL representation matrices compressed into `uint8` byte streams (which is how it turns 138GB into just 5GB!). Native PyTorch has absolutely no idea how to deserialize this back into floats natively.
+
+**How it works now**:
+My decoding lambda transforms the raw bytes back into `float32` tensors on the fly, and then scales them using `(x / 255.0 - 0.5) * 24.0`. This magical little formula perfectly decrypts the 0-255 uint8 range directly back into the precise decimal bounds expected from the SDXL scale factor, letting me just plug the latents straight into the transformer.
+
+### 4. Ripping Out the On-the-Fly VAE Encoding
+
+**What I changed**:
+I stripped out the `x = vae.encode(x).latent_dist.sample().mul_(0.18215)` step from the main `train_steps` loop and replaced it with a direct reshape block.
+
+**Why**:
+Standard diffusion training pipelines encode raw large images on the fly at runtime, which creates massive GPU overhead and completely tanks training speeds. Because my `imagenet.int8` dataset essentially downloads the *answers* to the VAE operation encoded as integers, running a VAE on them during the forward pass was redundant and impossible anyway.
+
+**How it works now**:
+As batches stream in, the bytes are pushed to RAM, formatted by my `uint8` decoder, and instantly reshaped via `batch["vae_output"].view(-1, 4, latent_size, latent_size)`. I also had to forcibly cast the dataset's numerical string labels (like `['726', '917']`) into standard `torch.long` integers using a list comprehension (`[int(l) for l in batch["label"]]`). For whatever reason, PyTorch's internal collator hates string arrays, so mapping them to ints before pushing them to the device prevented my script from crashing with dimension errors.
+
+### 5. Swapping the SD1.5 AutoencoderKL for SDXL
+
+**What I changed**:
+I remapped the core architecture evaluation config to use `"stabilityai/sdxl-vae"`.
+
+**Why**:
+The original SiT implementation used the SD 1.5 VAE, scaled by `0.18215`. However, the latent mappings inside my *new* dataset were specifically extracted using StabilityAI's SDXL encoding block. If I tried generating W&B EMA checkpoints using SD 1.5 weights to decode an SDXL latent mapping, it would output complete static.
+
+**How it works now**:
+The evaluation script now correctly uses the SDXL mappings to reconstruct the images. Additionally, because my custom `.int8` decoding formula manages proper scaling automatically, I deleted the `/ 0.18215` divisor during the generation step so it operates cleanly using standard Diffusers evaluation methods without exponentially shrinking the output.
