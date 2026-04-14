@@ -149,9 +149,9 @@ def main(args):
         logger.info(f"Experiment directory created at {experiment_dir}")
 
         if args.wandb:
-            entity = os.environ.get("ENTITY", "default")
-            project = os.environ.get("PROJECT", "default")
-            wandb_utils.initialize(args, entity, experiment_name, project)
+            entity = os.environ.get("WANDB_ENTITY", "default")
+            project = os.environ.get("WANDB_PROJECT", "default")
+            wandb_utils.initialize(args, entity, experiment_name, project, experiment_dir)
     else:
         logger = create_logger(None)
 

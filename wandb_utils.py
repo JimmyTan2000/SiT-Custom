@@ -19,20 +19,25 @@ def namespace_to_dict(namespace):
     }
 
 
-def generate_run_id(exp_name):
-    # https://stackoverflow.com/questions/16008670/how-to-hash-a-string-into-8-digits
-    return str(int(hashlib.sha256(exp_name.encode('utf-8')).hexdigest(), 16) % 10 ** 8)
-
-
-def initialize(args, entity, exp_name, project_name):
+def initialize(args, entity, exp_name, project_name, experiment_dir):
     config_dict = namespace_to_dict(args)
     wandb.login(key=os.environ["WANDB_KEY"])
+    
+    run_id_file = os.path.join(experiment_dir, "wandb_id.txt")
+    if os.path.exists(run_id_file):
+        with open(run_id_file, "r") as f:
+            run_id = f.read().strip()
+    else:
+        run_id = wandb.util.generate_id()
+        with open(run_id_file, "w") as f:
+            f.write(run_id)
+
     wandb.init(
         entity=entity,
         project=project_name,
         name=exp_name,
         config=config_dict,
-        id=generate_run_id(exp_name),
+        id=run_id,
         resume="allow",
     )
 

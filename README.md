@@ -235,3 +235,14 @@ Previously, the code generated preview images locked strictly to the `local_batc
 
 **How it works now**:
 It allocates an entirely independent sampling buffer equal to `args.num_samples` (defaulting safely to 16) divided evenly over however many GPUs I'm utilizing. I can push batch sizes to the absolute limit for processing speed, while the W&B evaluation step only decodes a tiny memory-safe 4x4 grid.
+
+### 7. Preventing Weights & Biases Run ID Collisions
+
+**What I changed**:
+I refactored `wandb_utils.py` and `train.py` to stop using deterministic hashing for W&B Run IDs based on the experiment folder name. It now dynamically generates unique W&B IDs (`wandb.util.generate_id()`) and saves them locally into a persistent `wandb_id.txt` inside the corresponding `experiment_dir`.
+
+**Why**:
+Previously, the code deterministically hashed the `experiment_name` into a fixed W&B ID. If training crashed natively, it was fine. But if I manually deleted an unsuccessful run from the W&B dashboard to clean things up, W&B would permanently ban that ID. When I re-ran the local code, it would generate the exact same hash, hit a "Run previously created and deleted" `HTTP 409` conflict error on WandB's end, and lock me out of continuing local experiments in that folder structure. 
+
+**How it works now**:
+New training jobs will now safely generate a mathematically unique ID from W&B, instantly eliminating collision risks if a previous job was deleted on the dashboard. That dynamically generated ID is persisted in `wandb_id.txt` within the created run folder. If the script gets legitimately interrupted and needs to restart, the `initialize()` function checks the folder, finds the text file, and seamlessly resumes logging exactly where it left off.
