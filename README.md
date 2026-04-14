@@ -168,7 +168,7 @@ This project is under the MIT license. See [LICENSE](LICENSE.txt) for details.
 
 ## Changelog: StreamingDataset Integration & Optimizations
 
-This breakdown details all the modifications I had to make to `train.py` to get the highly optimized `imagenet.int8` dataset working for my master thesis experiments. Here's what I changed, why I did it, and how the new architecture functions.
+This breakdown details all the modifications I had to make to `train.py` to get the highly optimized [imagenet.int8](https://huggingface.co/datasets/cloneofsimo/imagenet.int8) dataset working for my master thesis experiments. Here's what I changed, why I did it, and how the new architecture functions.
 
 ### 1. WandB Environment Variable Fix
 
